@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import type { ProxyConfig } from "./translators/types.js";
+import type { ProxyConfig, TargetProvider } from "./translators/types.js";
 
 interface CodexAuth {
   accessToken: string;
@@ -28,6 +28,10 @@ function loadCodexAuth(): CodexAuth | null {
   }
 }
 
+// Providers that handle their own auth dynamically at request time.
+// Config startup does NOT require pre-loaded credentials for these.
+const DYNAMIC_AUTH_PROVIDERS: TargetProvider[] = ["gemini", "google", "ollama"];
+
 export function loadConfig(args: string[]): ProxyConfig {
   const getArg = (flag: string): string | undefined => {
     const idx = args.indexOf(flag);
@@ -36,7 +40,9 @@ export function loadConfig(args: string[]): ProxyConfig {
 
   const port = parseInt(getArg("--port") || process.env.HYDRA_PROXY_PORT || "3456", 10);
   const targetModel = getArg("--model") || process.env.HYDRA_TARGET_MODEL || "";
-  const targetProvider = (getArg("--provider") || process.env.HYDRA_TARGET_PROVIDER || "openai") as ProxyConfig["targetProvider"];
+  const rawProvider = (getArg("--provider") || process.env.HYDRA_TARGET_PROVIDER || "openai") as TargetProvider;
+  // "google" is an alias for "gemini"
+  const targetProvider: TargetProvider = rawProvider === "google" ? "gemini" : rawProvider;
   const spoofModel = getArg("--spoof") || process.env.HYDRA_SPOOF_MODEL || "claude-sonnet-4-5-20250929";
   const targetUrl = getArg("--target-url") || process.env.HYDRA_TARGET_URL;
 
@@ -54,7 +60,8 @@ export function loadConfig(args: string[]): ProxyConfig {
 
   const anthropicApiKey = process.env.ANTHROPIC_API_KEY;
 
-  // Load auth based on provider
+  // ─── Provider-specific auth ────────────────────────────────────────────────
+
   let openaiApiKey = "";
   let chatgptAccessToken = "";
   let chatgptAccountId = "";
@@ -67,6 +74,7 @@ export function loadConfig(args: string[]): ProxyConfig {
     }
     chatgptAccessToken = codexAuth.accessToken;
     chatgptAccountId = codexAuth.accountId;
+
   } else if (targetProvider === "openai") {
     openaiApiKey = process.env.OPENAI_API_KEY || "";
     if (!openaiApiKey) {
@@ -77,6 +85,13 @@ export function loadConfig(args: string[]): ProxyConfig {
       console.error("Error: No OpenAI API key found.");
       console.error("  Set OPENAI_API_KEY env var, login with: codex --login, or use --target-url for local servers");
       process.exit(1);
+    }
+
+  } else if (DYNAMIC_AUTH_PROVIDERS.includes(targetProvider)) {
+    // gemini  → getGeminiToken() / getGeminiAuthHeaders() called at request time
+    // ollama  → no auth needed, --target-url points at local server
+    if (targetProvider === "ollama" && !targetUrl) {
+      console.log("Note: Ollama provider — defaulting to http://localhost:11434/v1/chat/completions");
     }
   }
 
@@ -89,5 +104,16 @@ export function loadConfig(args: string[]): ProxyConfig {
     console.log("Passthrough enabled — Claude Code auth headers will be relayed to Anthropic API.");
   }
 
-  return { port, targetModel, targetProvider, targetUrl, openaiApiKey, spoofModel, passthroughModels, anthropicApiKey, chatgptAccessToken, chatgptAccountId };
+  return {
+    port,
+    targetModel,
+    targetProvider,
+    targetUrl,
+    openaiApiKey,
+    spoofModel,
+    passthroughModels,
+    anthropicApiKey,
+    chatgptAccessToken,
+    chatgptAccountId,
+  };
 }

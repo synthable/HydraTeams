@@ -159,12 +159,25 @@ export interface OpenAIStreamToolCall {
   };
 }
 
-// ─── Proxy Config ────────────────────────────────────────────
+// ─── Proxy Config ─────────────────────────────────────────────
+
+// All supported providers.
+// - openai    : OpenAI Chat Completions API (API key)
+// - chatgpt   : ChatGPT backend Responses API (subscription)
+// - gemini    : Google Gemini OpenAI-compat endpoint (gemini-cli OAuth or GEMINI_API_KEY)
+// - google    : Alias for "gemini" (legacy / convenience)
+// - ollama    : Local Ollama, OpenAI-compatible (no auth)
+export type TargetProvider =
+  | "openai"
+  | "chatgpt"
+  | "gemini"
+  | "google"
+  | "ollama";
 
 export interface ProxyConfig {
   port: number;
   targetModel: string;
-  targetProvider: "openai" | "chatgpt" | "google" | "ollama";
+  targetProvider: TargetProvider;
   targetUrl?: string;
   openaiApiKey: string;
   spoofModel: string;

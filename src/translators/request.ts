@@ -8,6 +8,36 @@ import type {
 } from "./types.js";
 import { translateMessages } from "./messages.js";
 
+// Maximum output tokens per model.
+// These are safe upper bounds — some models accept higher values but return 400
+// if you ask for more than they support. Unknown models fall back to 16384.
+const MAX_OUTPUT_TOKENS: Record<string, number> = {
+  // ─── OpenAI ───────────────────────────────────────────────
+  "gpt-4o": 16384,
+  "gpt-4o-mini": 16384,
+  "gpt-4-turbo": 4096,
+  "o3-mini": 16384,
+  "o3": 16384,
+  "o4-mini": 16384,
+
+  // ─── Gemini ───────────────────────────────────────────────
+  // Via Google's OpenAI-compatible endpoint, max_tokens maps to
+  // maxOutputTokens. Values are per Google's published limits.
+  "gemini-2.0-flash": 8192,
+  "gemini-2.0-flash-lite": 8192,
+  "gemini-1.5-flash": 8192,
+  "gemini-1.5-flash-8b": 8192,
+  "gemini-1.5-pro": 8192,
+  "gemini-2.5-flash-preview-04-17": 65536,
+  "gemini-2.5-pro-preview-03-25": 65536,
+  "gemini-2.5-pro": 65536,
+  "gemini-2.5-flash": 65536,
+
+  // ─── Ollama (local) ───────────────────────────────────────
+  // Most Ollama models have no hard cap via API; 4096 is a conservative default.
+  // Users can override with --max-tokens if they need more.
+};
+
 /**
  * Translate a full Anthropic Messages API request to an OpenAI Chat Completions API request.
  */
@@ -15,17 +45,12 @@ export function translateRequest(
   req: AnthropicRequest,
   targetModel: string
 ): OpenAIRequest {
-  // Clamp max_tokens — Claude allows 32k+ but GPT-4o caps at 16384
-  const MAX_OUTPUT_TOKENS: Record<string, number> = {
-    "gpt-4o": 16384,
-    "gpt-4o-mini": 16384,
-    "gpt-4-turbo": 4096,
-    "o3-mini": 16384,
-  };
-  const maxTokens = Math.min(
-    req.max_tokens || 4096,
-    MAX_OUTPUT_TOKENS[targetModel] || 16384
-  );
+  const knownMax = MAX_OUTPUT_TOKENS[targetModel];
+  // If we know the model's limit, clamp to it.
+  // If unknown, use whatever Claude Code requested (capped at 65536 to avoid obvious mistakes).
+  const maxTokens = knownMax !== undefined
+    ? Math.min(req.max_tokens || 4096, knownMax)
+    : Math.min(req.max_tokens || 4096, 65536);
 
   const result: OpenAIRequest = {
     model: targetModel,

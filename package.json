@@ -32,5 +32,8 @@
     "@vitest/coverage-v8": "^4.0.0",
     "typescript": "^5.9.3",
     "vitest": "^4.0.0"
+  },
+  "dependencies": {
+    "@google/genai": "^1.41.0"
   }
 }
