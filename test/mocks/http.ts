@@ -1,4 +1,5 @@
 import type * as http from "node:http";
+import { vi } from "vitest";
 
 export interface MockResponseState {
   chunks: string[];
@@ -49,4 +50,34 @@ export function createMockServerResponse(): {
     state,
     output: () => state.chunks.join(""),
   };
+}
+
+// Mock fetch responses for testing provider auth
+export function mockFetch(
+  responses: Record<string, { status: number; body: unknown }>
+): void {
+  global.fetch = vi.fn((url: string | URL) => {
+    const urlString = typeof url === "string" ? url : url.toString();
+    const mock = responses[urlString];
+
+    if (!mock) {
+      return Promise.resolve({
+        ok: false,
+        status: 404,
+        text: () => Promise.resolve("Not Found"),
+        json: () => Promise.resolve({}),
+      } as Response);
+    }
+
+    const isOk = mock.status >= 200 && mock.status < 300;
+    const bodyText = typeof mock.body === "string" ? mock.body : JSON.stringify(mock.body);
+
+    return Promise.resolve({
+      ok: isOk,
+      status: mock.status,
+      text: () => Promise.resolve(bodyText),
+      json: () => Promise.resolve(mock.body),
+      headers: new Headers({ "content-type": "application/json" }),
+    } as Response);
+  }) as unknown as typeof fetch;
 }

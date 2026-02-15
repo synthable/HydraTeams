@@ -126,4 +126,72 @@ describe("loadConfig", () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(errorSpy).toHaveBeenCalledWith("Error: --model is required (e.g., --model gpt-5.3-codex)");
   });
+
+  describe("new providers", () => {
+    it("accepts gemini provider without pre-loaded auth", async () => {
+      const loadConfig = await loadConfigWithAuthJson();
+
+      const result = loadConfig([
+        "--model", "gemini-2.0-flash",
+        "--provider", "gemini",
+      ]) as {
+        targetProvider: string;
+        openaiApiKey: string;
+      };
+
+      expect(result.targetProvider).toBe("gemini");
+      expect(result.openaiApiKey).toBe("");
+    });
+
+    it("accepts google provider and aliases to gemini", async () => {
+      const loadConfig = await loadConfigWithAuthJson();
+
+      const result = loadConfig([
+        "--model", "gemini-2.0-flash",
+        "--provider", "google",
+      ]) as {
+        targetProvider: string;
+      };
+
+      expect(result.targetProvider).toBe("gemini");
+    });
+
+    it("accepts ollama provider without auth", async () => {
+      const loadConfig = await loadConfigWithAuthJson();
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      const result = loadConfig([
+        "--model", "llama3",
+        "--provider", "ollama",
+      ]) as {
+        targetProvider: string;
+        openaiApiKey: string;
+        targetUrl?: string;
+      };
+
+      expect(result.targetProvider).toBe("ollama");
+      expect(result.openaiApiKey).toBe("");
+      expect(logSpy).toHaveBeenCalledWith(
+        "Note: Ollama provider — defaulting to http://localhost:11434/v1/chat/completions"
+      );
+    });
+
+    it("ollama with custom target-url does not log default message", async () => {
+      const loadConfig = await loadConfigWithAuthJson();
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      const result = loadConfig([
+        "--model", "llama3",
+        "--provider", "ollama",
+        "--target-url", "http://custom:8080/v1/chat/completions",
+      ]) as {
+        targetProvider: string;
+        targetUrl?: string;
+      };
+
+      expect(result.targetProvider).toBe("ollama");
+      expect(result.targetUrl).toBe("http://custom:8080/v1/chat/completions");
+      expect(logSpy).not.toHaveBeenCalled();
+    });
+  });
 });
