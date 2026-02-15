@@ -6,7 +6,7 @@ A translation proxy that lets Claude Code Agent Teams use any AI model as a team
 
 One proxy. One env var. Any model.
 
-**Status:** Working. OpenAI + ChatGPT subscription providers tested end-to-end.
+**Status:** Working. OpenAI, ChatGPT subscription, and Gemini providers tested end-to-end.
 
 ```
 $ hydra-proxy --model gpt-5.3-codex --provider chatgpt --passthrough lead
@@ -97,6 +97,26 @@ export OPENAI_API_KEY=sk-...
 node dist/index.js --model gpt-4o-mini --provider openai --port 3456 --passthrough lead
 ```
 
+### Option C: Gemini / Google (gemini-cli auth)
+
+```bash
+# One-time auth (required)
+gemini
+# then run: /auth login
+
+# Optional but recommended for non-free tiers:
+export GOOGLE_CLOUD_PROJECT=your-gcp-project-id
+# or: export GOOGLE_CLOUD_PROJECT_ID=your-gcp-project-id
+
+# Start the proxy
+node dist/index.js --model gemini-2.5-flash --provider gemini --port 3456 --passthrough lead
+```
+
+Notes:
+- HydraTeams does not run login or refresh flows. It reads existing OAuth creds from `~/.gemini/oauth_creds.json`.
+- Free-tier users can run without a project env var.
+- Non-free tiers require a configured Google Cloud project.
+
 ### Using with Claude Code
 
 Add `<!-- hydra:lead -->` to your project's `CLAUDE.md` (this tells the proxy which requests are from the lead agent and should passthrough to real Claude).
@@ -123,7 +143,7 @@ No API keys needed for the lead — the proxy relays your Claude subscription au
 | Flag | Env Var | Default | Description |
 |---|---|---|---|
 | `--model` | `HYDRA_TARGET_MODEL` | (required) | Target model for teammates |
-| `--provider` | `HYDRA_TARGET_PROVIDER` | `openai` | Provider: `openai`, `chatgpt` |
+| `--provider` | `HYDRA_TARGET_PROVIDER` | `openai` | Provider: `openai`, `chatgpt`, `gemini`, `google` (alias), `ollama` |
 | `--port` | `HYDRA_PROXY_PORT` | `3456` | Proxy listen port |
 | `--spoof` | `HYDRA_SPOOF_MODEL` | `claude-sonnet-4-5-20250929` | Model name reported to Claude Code |
 | `--passthrough` | `HYDRA_PASSTHROUGH` | (none) | Passthrough mode: `lead`, `*`, or comma-separated model names |
@@ -142,17 +162,54 @@ Standard OpenAI Chat Completions API. Requires `OPENAI_API_KEY` env var or codex
 
 Available models: `gpt-4o`, `gpt-4o-mini`, `o3-mini`, etc.
 
+### Gemini / Google (`--provider gemini` or `--provider google`)
+
+Uses Google Cloud Code Assist endpoints with OAuth credentials created by `gemini-cli`.
+
+Requirements:
+- Authenticate first with `gemini` -> `/auth login`.
+- For non-free tiers, set `GOOGLE_CLOUD_PROJECT` or `GOOGLE_CLOUD_PROJECT_ID`.
+
+Behavior:
+- Free-tier onboarding omits `cloudaicompanionProject` (required for free-tier compatibility).
+- Project discovery is cached in-process and deduplicated across concurrent first requests.
+- Discovery rate limits are surfaced as temporary unavailability to avoid misleading generation retries.
+
 ## What Works Today
 
 - **OpenAI Chat Completions** — GPT-4o, GPT-4o-mini via API key
 - **ChatGPT Subscription** — GPT-5.3-codex, GPT-5-codex, etc. via ChatGPT Plus ($0 extra cost)
+- **Gemini / Google** — Gemini Code Assist via `gemini-cli` OAuth credentials
 - **Mixed team routing** — Lead on real Claude (passthrough), teammates on GPT (translated)
 - **System prompt marker** — `<!-- hydra:lead -->` in CLAUDE.md for clean lead/teammate detection
 - **Subscription auth relay** — No API keys needed for lead passthrough
 - **Full agentic tool loops** — Read, Write, Glob, Bash all verified working through proxy
 - **Retry with backoff** — Handles 429 rate limits gracefully (5 retries, exponential backoff)
+- **Gemini discovery safeguards** — Correct free-tier onboarding behavior and project auto-discovery
 - **Non-streaming support** — Handles Claude Code's haiku warmup requests
 - **Token count estimation** — Handles `/v1/messages/count_tokens` endpoint
+
+## Gemini Troubleshooting
+
+### Missing or expired Gemini auth
+- Symptom: `authentication_error` for Gemini provider requests.
+- Fix: run `gemini` and complete `/auth login` again.
+
+### Non-free tier without project
+- Symptom: `invalid_request_error` stating a Google Cloud project is required.
+- Fix:
+1. Set `GOOGLE_CLOUD_PROJECT` (or `GOOGLE_CLOUD_PROJECT_ID`).
+2. Ensure Gemini Code Assist API is enabled on that project.
+3. Retry the request.
+
+### Project discovery temporarily unavailable
+- Symptom: `503 api_error` during Gemini request startup.
+- Meaning: discovery calls were temporarily rate-limited/unavailable.
+- Fix: retry after a short delay.
+
+### Validation-required or quota errors
+- Validation-required responses include actionable link text when available.
+- Terminal quota exhaustion should be treated differently from short-term rate limits.
 
 ## Project Structure
 
@@ -174,7 +231,6 @@ Zero runtime dependencies. TypeScript + Node.js builtins only.
 
 ## Roadmap
 
-- Google Gemini translator
 - Ollama translator (mostly OpenAI-compatible)
 - npm publish for `npx hydra-proxy` one-liner
 - Token usage tracking and cost reporting
